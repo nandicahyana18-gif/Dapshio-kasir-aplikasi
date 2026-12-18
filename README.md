@@ -1,2 +1,2 @@
-# Dapshio-kasir-aplikasi
+# Dapshio-kasir
 Aplikasi kasir mudah, dan aman
