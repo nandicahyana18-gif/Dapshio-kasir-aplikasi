@@ -101,3 +101,19 @@ document.addEventListener('submit',e=>{const f=e.target.closest('form[data-f]');
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;Promise.resolve().then(()=>acts[b.dataset.a](b)).then(render,()=>{})});
 render();
 </script></body></html>
+const KASIR_URL = './dapshio%20(1).html'; // ganti sesuai URL/path kasir kamu (bukan katalog)
+
+function buildWaLink(e, r, kind) {
+  const link = `${KASIR_URL}#lic=${encodeURIComponent(r.code)}`;
+  const info = kind === 'ext'
+    ? `Langganan Dapshio Kasir kamu sudah dikonfirmasi dan aktif sampai ${dt(e.exp)}.`
+    : `Akun Dapshio Kasir kamu sudah aktif (trial sampai ${dt(e.exp)}).`;
+  const text = [
+    `Halo ${e.n}, ${info}`,
+    r.pw ? `Password sementara: ${r.pw}` : '',
+    `Klik link ini untuk langsung mengaktifkan di aplikasi kasir:`,
+    link
+  ].filter(Boolean).join('\n');
+  return { link, waHref: `https://wa.me/?text=${encodeURIComponent(text)}`, text };
+}
+
