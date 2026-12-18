@@ -1130,8 +1130,27 @@ Object.assign(acts,{
   sub:()=>openSheet('Langganan Dapshio Kasir',`<p class="muted" style="margin:0">${esc(A.lic?subTxt(A.lic):'')}</p>${payHTML()}`),
   dlQris:async()=>{const i=safeImg(PAYV.img);if(i)await saveFile('qris-dapshio-kasir.png',new Blob([unb64(i.split(',')[1])],{type:'image/png'}))}
 });
+async function consumeHashLicense() {
+  const m = location.hash.match(/lic=([^&]+)/);
+  if (!m) return;
+  const rawToken = decodeURIComponent(m[1]);
+  history.replaceState(null, '', location.pathname + location.search);
+  sessionStorage.setItem('dapshio:pending_lic', rawToken);
+  if (!A.ready || typeof applyCode !== 'function') return;
+  try {
+    const res = await applyCode(rawToken);
+    sessionStorage.removeItem('dapshio:pending_lic');
+    if (typeof toast === 'function') toast(res);
+    if (A.lic && typeof render === 'function') render();
+  } catch (err) {
+    if (typeof toast === 'function') {
+      toast(typeof err === 'string' ? err : (err?.message || 'Kode langganan tidak valid.'), 'bad');
+    }
+  }
+}
 
 /* ---------- Mulai ---------- */
+  
 (async function boot(){
   render();
   const d=await Promise.race([cap('db'),new Promise(r=>setTimeout(()=>r(null),7000))]);
@@ -1141,23 +1160,4 @@ Object.assign(acts,{
 })();
 </script>
 
-</body></html>
-async function consumeHashLicense() {
-  const m = location.hash.match(/lic=([^&]+)/);
-  if (!m) return;
-  const rawToken = decodeURIComponent(m[1]);
-  history.replaceState(null, '', location.pathname + location.search);
-
-  // Simpan token sementara agar setelah login / muat akun langsung diterapkan
-  sessionStorage.setItem('dapshio:pending_lic', rawToken);
-  if (!A.ready) return;
-
-  try {
-    const res = await applyCode(rawToken);
-    sessionStorage.removeItem('dapshio:pending_lic');
-    toast(res);
-    if (A.lic) render();
-  } catch (err) {
-    toast(typeof err === 'string' ? err : (err?.message || 'Kode langganan tidak valid.'), 'bad');
-  }
-}
+</body></html> 
