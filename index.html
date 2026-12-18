@@ -1142,3 +1142,22 @@ Object.assign(acts,{
 </script>
 
 </body></html>
+async function consumeHashLicense() {
+  const m = location.hash.match(/lic=([^&]+)/);
+  if (!m) return;
+  const rawToken = decodeURIComponent(m[1]);
+  history.replaceState(null, '', location.pathname + location.search);
+
+  // Simpan token sementara agar setelah login / muat akun langsung diterapkan
+  sessionStorage.setItem('dapshio:pending_lic', rawToken);
+  if (!A.ready) return;
+
+  try {
+    const res = await applyCode(rawToken);
+    sessionStorage.removeItem('dapshio:pending_lic');
+    toast(res);
+    if (A.lic) render();
+  } catch (err) {
+    toast(typeof err === 'string' ? err : (err?.message || 'Kode langganan tidak valid.'), 'bad');
+  }
+}
