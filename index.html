@@ -348,7 +348,43 @@ const COLS=['products','sales','expenses','moves'];
 const DEFAULTS={shop:'Toko Saya',taxMode:'off',taxRate:11,showCost:true,lowDefault:5,owner:'',phone:'',addr:'',logo:null};
 const S={products:new Map(),sales:new Map(),expenses:new Map(),moves:new Map(),settings:{...DEFAULTS},loaded:false,slow:false,mode:'local',confirmed:{}};
 const UI={tab:'kasir',q:'',cat:'Semua',cart:[],disc:{type:'pct',val:''},method:'tunai',cash:'',period:'7',lf:'all',sf:'all',sq:''};
-let db=null;
+let db=null,remote=false;
+const STORE_URL=String((window.DAPSHIO_CONFIG&&window.DAPSHIO_CONFIG.STORE_URL)||'https://dapshio-data.nandicahyana18.workers.dev').replace(/\/+$/,'');
+const tok=async raw=>b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('dapshio-store|'+b64(raw))));
+async function api(method,path,body,raw=A.raw){
+  const headers={'Content-Type':'application/json'};
+  if(raw&&raw.some(x=>x))headers.Authorization='Bearer '+await tok(raw);
+  let r;try{r=await fetch(STORE_URL+path,{method,headers,body:body&&JSON.stringify(body),cache:'no-store'})}catch{throw new Error('Tidak bisa terhubung ke server. Cek internet.')}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Server bermasalah ('+r.status+')');return j;
+}
+function remoteDb(){
+  const split=p=>p.match(/^u_(.+?)_(products|sales|expenses|moves|meta)(?:\/(.+))?$/);
+  const ref=(uid,col,id)=>({set:d=>api('PUT',`/data/${uid}/${col}/${id}`,d),delete:()=>api('DELETE',`/data/${uid}/${col}/${id}`)});
+  const watch=(uid,col,emit,fail)=>{
+    const run=()=>api('GET',`/data/${uid}/${col}`).then(j=>emit(j.rows),fail);
+    const vis=()=>{if(!document.hidden)run()};
+    run();const t=setInterval(vis,60000);document.addEventListener('visibilitychange',vis);
+    return()=>{clearInterval(t);document.removeEventListener('visibilitychange',vis)};
+  };
+  const meta={fromCache:false};
+  return{
+    collection:p=>{const[,uid,col]=split(p);return{doc:id=>ref(uid,col,id),onSnapshot:(f,e)=>watch(uid,col,rows=>f({docs:rows.map(r=>({id:r.id,data:()=>r.doc})),metadata:meta}),e)}},
+    doc:p=>{const[,uid,col,id]=split(p);return{...ref(uid,col,id),onSnapshot:(f,e)=>watch(uid,col,rows=>{const r=rows.find(x=>x.id===id);f({exists:!!r,data:()=>r.doc,metadata:meta})},e)}}
+  };
+}
+async function pull(id){if(!remote)return;const j=await api('GET','/acct/'+id,null,null);if(j.doc)ACC.set(id,j.doc)}
+async function migrate(){
+  const flag='kasirku:moved:'+A.k;if(!remote||localStorage.getItem(flag))return;
+  await api('PUT','/acct/'+A.id,ACC.get(A.id));
+  const r=localStorage.getItem(LS+':'+A.k);
+  if(r){
+    const j=JSON.parse(await dec(A.dek,JSON.parse(r))),rows=[];
+    for(const c of COLS)for(const x of j[c]||[])rows.push({col:c,id:x.id,doc:await sealed(x)});
+    if(j.settings)rows.push({col:'meta',id:'settings',doc:await sealed(j.settings)});
+    for(let i=0;i<rows.length;i+=40)await api('POST','/bulk/'+A.k,{rows:rows.slice(i,i+40)});
+  }
+  localStorage.setItem(flag,'1');
+}
 const capCache={};
 const cap=n=>capCache[n]??=(async()=>{try{return(await window.claude?.use?.(n))??null}catch{return null}})();
 const LS='kasirku:v1';
@@ -1084,9 +1120,9 @@ const uidOf=n=>uidRaw(normU(n));
 async function verify(m,sg){try{return await cr.verify({name:'ECDSA',hash:'SHA-256'},await cr.importKey('jwk',PUB,{name:'ECDSA',namedCurve:'P-256'},false,['verify']),unb64(sg),te.encode(m))}catch{return false}}
 const persistAcc=()=>{if(!db)localStorage.setItem(AL,JSON.stringify(Object.fromEntries(ACC)))};
 async function refreshPay(){let p=ACC.get('pay');if(!p&&PAYC){try{p=JSON.parse(td.decode(unb64(PAYC)))}catch{}}let v={};try{if(p&&await verify(p.m,p.sg))v=JSON.parse(p.m)}catch{}PAYV=v;schedule()}
-async function accSave(id,doc){if(db)await db.doc('acct/'+id).set(doc);ACC.set(id,doc);persistAcc();if(id==='pay')await refreshPay();else schedule()}
+async function accSave(id,doc){if(remote)await api('PUT','/acct/'+id,doc);else if(db)await db.doc('acct/'+id).set(doc);ACC.set(id,doc);persistAcc();if(id==='pay')await refreshPay();else schedule()}
 async function loadAccts(){
-  if(!db){try{ACC=new Map(Object.entries(JSON.parse(localStorage.getItem(AL)||'{}')))}catch{ACC=new Map()}await refreshPay();return true}
+  if(!db||remote){try{ACC=new Map(Object.entries(JSON.parse(localStorage.getItem(AL)||'{}')))}catch{ACC=new Map()}try{await pull('pay')}catch{}await refreshPay();return true}
   return new Promise(res=>{let ok=false;const t=setTimeout(()=>res(false),9000);
     db.collection('acct').onSnapshot(s=>{ACC=new Map(s.docs.map(d=>[d.id,d.data()]));refreshPay();if(!ok&&!s.metadata.fromCache){ok=true;clearTimeout(t);res(true)}schedule()},()=>{})});
 }
@@ -1101,6 +1137,7 @@ const subLabel=()=>A.u&&A.lic?(A.lic.paid?'Langganan · ':'Trial · ')+Math.max(
 async function applyCode(t){
   let o,l;try{o=JSON.parse(td.decode(unb64(t.replace(/\s+/g,''))));l=JSON.parse(o.m)}catch{throw'Kode tidak dikenali. Salin seluruh kodenya.'}
   if(!await verify(o.m,o.sg))throw'Kode tidak sah.';
+  await pull(l.k==='pay'?'pay':l.id);
   if(l.k==='pay'){
     const c=ACC.get('pay');if(c&&JSON.parse(c.m).ts>=l.ts)throw'Kode ini sudah terpasang atau lebih lama.';
     await accSave('pay',{t:'p',m:o.m,sg:o.sg});return'Info pembayaran dipasang.';
@@ -1132,8 +1169,8 @@ async function begin(id,a,raw,name){
 async function doLogin(f){
   const pw=f.elements.p.value;
   if(Date.now()<A.lock)throw`Terlalu banyak percobaan. Coba lagi ${Math.ceil((A.lock-Date.now())/1000)} detik lagi.`;
-  const name=f.elements.u.value.trim();let id=await uidOf(name),a=ACC.get(id);
-  if(!a){const l=await uidRaw(name);if(ACC.get(l)){id=l;a=ACC.get(l)}}
+  const name=f.elements.u.value.trim();let id=await uidOf(name);await pull(id);let a=ACC.get(id);
+  if(!a){const l=await uidRaw(name);await pull(l);if(ACC.get(l)){id=l;a=ACC.get(l)}}
   let raw=null;
   try{raw=new Uint8Array(await decRaw(await kek(pw,a?unb64(a.s):rnd(16)),a?.w))}catch{}
   if(!raw||a.t!=='u'){A.f++;A.lock=Date.now()+Math.min(30000,400*2**A.f);throw'Nomor HP atau password salah.'}
@@ -1141,12 +1178,12 @@ async function doLogin(f){
 }
 async function signup(f){
   const name=normU(f.elements.u.value);if(!isHp(name))throw'Masukkan nomor HP yang benar, contoh 081234567890.';
-  const p=newPw(f),id=await uidOf(name);if(ACC.has(id))throw'Nomor HP ini sudah terdaftar. Silakan masuk.';
+  const p=newPw(f),id=await uidOf(name);await pull(id);if(ACC.has(id))throw'Nomor HP ini sudah terdaftar. Silakan masuk.';
   const raw=rnd(32),salt=rnd(16),uid=Array.from(rnd(12),b=>'abcdefghijklmnopqrstuvwxyz0123456789'[b%36]).join('');
   const a={t:'u',s:b64(salt),w:await enc(await kek(p,salt),raw),uid,mc:0,self:1,m:JSON.stringify({k:'u',id,exp:0,paid:0,ts:0,self:1,hold:1}),sg:'',c:Date.now()};
-  await accSave(id,a);await begin(id,a,raw,name);
+  A.raw=raw;await accSave(id,a);await begin(id,a,raw,name);
 }
-async function enter(){A.u=A.name;bump();S.loaded=false;if(db)startDb();else await startLocal();render();flushPendingLicense()}
+async function enter(){A.u=A.name;bump();S.loaded=false;await migrate();if(db)startDb();else await startLocal();render();flushPendingLicense()}
 function logout(){
   (A.unsub||[]).forEach(u=>{try{u()}catch{}});A.raw?.fill(0);
   Object.assign(A,{u:'',act:0,pend:0,id:'',name:'',lic:null,dek:null,raw:null,ns:'',k:'',unsub:null});aiHist.length=0;
@@ -1291,8 +1328,7 @@ async function flushPendingLicense(){
 /* ---------- Mulai ---------- */
 (async function boot(){
   render();
-  const d=await Promise.race([cap('db'),new Promise(r=>setTimeout(()=>r(null),7000))]);
-  if(d)db=d;
+  db=remoteDb();remote=true;
   if(await loadAccts()){A.ready=true;consumeHashLicense();}
   else A.err='Belum bisa terhubung ke penyimpanan. Pastikan kamu punya akses ke halaman ini, lalu coba lagi.';
   render();
