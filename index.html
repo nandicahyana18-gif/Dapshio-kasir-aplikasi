@@ -1252,7 +1252,7 @@ function openAi(){
   openSheet('Tanya AI soal dagang',`<div id="ai-log" style="display:grid;gap:10px;max-height:46vh;overflow:auto;margin-bottom:10px">${log}</div>
   <div class="acts" style="margin-bottom:10px">${AI_Q.map(q=>`<button class="btn sm" type="button" data-act="aiAsk" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
   <form data-f="ai" style="display:grid;gap:10px"><textarea class="inp" name="q" rows="2" maxlength="600" placeholder="Tulis pertanyaanmu soal tokomu atau soal dagang" required></textarea><p class="ferr note bad" hidden></p><button class="btn primary" type="submit">Kirim</button></form>
-  <p class="hint" style="margin:10px 0 0">Tanya AI gratis, sudah termasuk langgananmu. Pertanyaan dan ringkasan data tokomu (tanpa nama pelanggan) dikirim ke Google Gemini versi gratis, dan Google dapat memakainya untuk meningkatkan produknya. Jangan menulis data pribadi. Jawaban AI bisa keliru, cek lagi sebelum dipakai.</p>`,
+  <p class="hint" style="margin:10px 0 0">Ringkasan data tokomu dikirim ke Google Gemini untuk menjawab. Jawaban AI bisa keliru, cek lagi.</p>`,
   {wide:true,onMount:el=>{const t=$('textarea',el);t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();t.form.requestSubmit()}});const lg=$('#ai-log',el);lg.scrollTop=lg.scrollHeight}});
 }
 FORMS.ai=async f=>{
