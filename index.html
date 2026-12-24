@@ -219,10 +219,7 @@ details.hist summary{cursor:pointer;font-weight:700;padding:8px 0}
 html,body{max-width:100%;overflow-x:clip}
 main,.wrap,.topin,.paper,.sheet{min-width:0;max-width:100%}
 .topin>*,claude-header>*{min-width:0}
-claude-header{flex-wrap:nowrap}
-.brand{flex:1}.brand>div{min-width:0}.brand b,.brand small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#subChip,.menu{flex:none}.menu{margin-left:auto}.menu-list{max-width:calc(100vw - 32px)}
-@media (max-width:400px){claude-header{gap:8px}.brand{gap:8px}.brand b{font-size:14px}#subChip{font-size:11px;padding:3px 7px}.sub-kind{display:none}}
+claude-header{flex-wrap:wrap}
 .sbody{grid-template-columns:minmax(0,1fr)}.sbody p,.hint,.muted{overflow-wrap:anywhere}
 .tabs{overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs button{flex:1 1 0}
 img,svg,video,canvas,textarea,select,input{max-width:100%}
@@ -1144,6 +1141,8 @@ async function clearData(b,onlySample){
 /* Pengguna daftar sendiri (trial 7 hari). Perpanjangan memakai kode bertanda tangan digital dari Dapshio; aplikasi hanya memeriksa tanda tangannya dengan kunci publik. Data tiap akun dikunci dengan password pemiliknya. */
 const PUB={"kty": "EC", "crv": "P-256", "x": "oQRfK1hyG8QyKDfPjqbRYdF-dROpS-mSTSyKWuPTtBo", "y": "Cbz6hwwATN5En-E6RfBJRjj06xbcLVhvw2DTYuIf4Vg"};
 document.addEventListener('click',e=>{const m=document.getElementById('menu');if(m&&m.open&&(!m.contains(e.target)||e.target.closest('.menu-list button')))setTimeout(()=>{m.open=false})});
+/* Geser menu ke dalam layar kalau terpotong di kiri */
+$('#menu').addEventListener('toggle',()=>{const l=$('.menu-list');l.style.transform='';const x=l.getBoundingClientRect().left;if($('#menu').open&&x<16)l.style.transform=`translateX(${16-x}px)`});
 const LOGO="data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='10' y='4' width='52' height='56' rx='13' fill='#0b55e0'/><path d='M20 17h8l5 24h18l5-18H29' fill='none' stroke='#fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/><circle cx='35' cy='50' r='4' fill='#ff9326'/><circle cx='50' cy='50' r='4' fill='#ff9326'/><path d='M4 27h20M9 34h19M15 41h12' stroke='#ff9326' stroke-width='3.5' stroke-linecap='round'/></svg>");
 $('#logoImg').src=LOGO;document.head.insertAdjacentHTML('beforeend','<link rel="icon" href="'+LOGO+'">');
 const A={u:'',act:0,pend:0,ready:false,err:'',id:'',name:'',lic:null,dek:null,raw:null,ns:'',k:'',unsub:null,f:0,lock:0};
@@ -1241,7 +1240,7 @@ function bump(){clearTimeout(idleT);if(!A.u)return;idleT=setTimeout(()=>{if(!UI.
 /* ----- Tampilan ----- */
 function chrome(app,label){
   $('#menu').hidden=!A.u;$('#setBtn').hidden=!app;$('#aiBtn').hidden=!app||!AI_URL;$('#outBtn').hidden=!A.u;
-  const sl=app?subLabel():'';$('#subChip').hidden=!sl;$('#subChip').innerHTML=sl.replace(/^(.+? · )/,'<span class="sub-kind">$1</span>');
+  const sl=app?subLabel():'';$('#subChip').hidden=!sl;$('#subChip').textContent=sl;
   if(label!=null)$('#shop').textContent=label;
 }
 function authForm(f,t,d,fields,btn){return `<div class="panel"><h2 style="font-size:20px;margin-bottom:6px">${t}</h2>${d?`<p class="muted" style="margin:0 0 14px">${d}</p>`:'<div style="height:10px"></div>'}<form data-f="${f}" style="display:grid;gap:14px">${fields.map(([n,l,ac,x])=>`<div class="field"><label for="a-${n}">${l}</label><input class="inp" id="a-${n}" name="${n}" type="${n[0]==='p'?'password':(x?'tel':'text')}" autocomplete="${ac}" ${n==='u'?'autocapitalize="none" spellcheck="false" maxlength="30"':''} ${x||''} required></div>`).join('')}<p class="ferr note bad" hidden></p><button class="btn primary" type="submit">${btn}</button></form></div>`}
