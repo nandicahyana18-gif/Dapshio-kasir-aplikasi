@@ -869,13 +869,15 @@ async function cetakBT(text){
 async function scanLive(){
   const sh=openSheet('Scan barang',`<video id="liveCam" playsinline muted autoplay style="width:100%;height:42vh;object-fit:cover;border-radius:12px;background:#000"></video>
    <p id="liveMsg" role="status" style="margin:10px 0;font-weight:700;text-align:center">Arahkan kamera ke barang atau barcode</p>
-   <div class="sfoot"><button class="btn primary" data-act="liveJepret">Foto barang</button><button class="btn" data-act="liveFoto">Dari galeri</button><button class="btn" data-act="liveNew" hidden>Tambah produk ini</button><button class="btn" data-act="closeSheet">Selesai</button></div>`);
+   <div class="sfoot"><button class="btn" data-act="liveSenter" aria-pressed="false" hidden>🔦 Flash</button><button class="btn primary" data-act="liveJepret">Foto barang</button><button class="btn" data-act="liveFoto">Dari galeri</button><button class="btn" data-act="liveNew" hidden>Tambah produk ini</button><button class="btn" data-act="closeSheet">Selesai</button></div>`);
   const v=$('#liveCam',sh),msg=$('#liveMsg',sh),add=$('[data-act=liveNew]',sh);let stream,seen='',at=0;
   const stop=()=>stream&&stream.getTracks().forEach(t=>t.stop());
   try{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false});
     if(!sh.isConnected)return stop();
     v.srcObject=stream;await v.play();
+    /* Tombol flash hanya muncul kalau kamera dan browser mendukung */
+    if(A.lic?.paid&&!lapsed()&&stream.getVideoTracks()[0]?.getCapabilities?.().torch)$('[data-act="liveSenter"]',sh).hidden=false;
     const det='BarcodeDetector' in window?new BarcodeDetector():null;
     /* Cocokkan gambar kamera dengan foto produk. Masuk keranjang hanya jika cocok 3 kali berturut-turut,
        dan barang yang sama baru bisa masuk lagi setelah hilang dari kamera. */
@@ -895,11 +897,36 @@ async function scanLive(){
       if(addToCart(p.id)){beep();navigator.vibrate?.(60);msg.textContent=`✓ ${p.name} masuk keranjang (${UI.cart.find(x=>x.pid===p.id)?.qty||1})`}
       else msg.textContent=`${p.name}: stok tidak cukup`;
     };
+    /* Kirim ke AI hanya saat gambar diam dan berbeda dari kiriman sebelumnya */
+    let prev=null,sent=null,busy=false,aiOff=!isBiz(),last='';
+    const diff=(x,y)=>x&&y?x.reduce((s,n,i)=>s+Math.abs(n-y[i]),0)/x.length:255;
+    const byAI=async()=>{
+      if(!v.videoWidth||busy)return;
+      const k=document.createElement('canvas');k.width=k.height=16;const x=k.getContext('2d',{willReadFrequently:true});
+      x.drawImage(v,0,0,16,16);const d=x.getImageData(0,0,16,16).data,now=[];
+      for(let i=0;i<d.length;i+=4)now.push((d[i]+d[i+1]+d[i+2])/3);
+      const still=diff(now,prev)<8;prev=now;
+      if(!still||diff(now,sent)<14)return;
+      sent=now;busy=true;msg.textContent='Mengenali barang…';
+      try{
+        const f=document.createElement('canvas');f.width=v.videoWidth;f.height=v.videoHeight;f.getContext('2d').drawImage(v,0,0);
+        const r=await gemScan(await new Promise(ok=>f.toBlob(ok,'image/jpeg',.9)));
+        if(!sh.isConnected)return;
+        const p=r&&r.confidence==='tinggi'?S.products.get(r.match_id):null;
+        if(!p){last='';msg.textContent='Belum yakin. Dekatkan barangnya atau tekan Foto barang.'}
+        else if(p.id!==last){
+          last=p.id;add.hidden=true;
+          if(addToCart(p.id)){beep();navigator.vibrate?.(60);msg.textContent=`✓ ${p.name} masuk keranjang (${UI.cart.find(c=>c.pid===p.id)?.qty||1})`}
+          else msg.textContent=`${p.name}: stok tidak cukup`;
+        }
+      }catch{aiOff=true;if(sh.isConnected)msg.textContent='AI tidak tersambung. Dicocokkan dengan foto produk.'}
+      finally{busy=false}
+    };
     const loop=async()=>{
       if(!sh.isConnected||document.hidden){stop();if(sh.isConnected)msg.textContent='Kamera berhenti. Tutup lalu scan lagi.';return}
       try{
         const c=det?(await det.detect(v))[0]?.rawValue:null;
-        if(!c)await byPhoto();
+        if(!c){if(aiOff)await byPhoto();else byAI()}
         if(c&&sh.isConnected){
           const now=Date.now();
           if(c!==seen||now-at>1500){
@@ -924,6 +951,11 @@ const sheetActs={
     const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);
     b.disabled=true;
     c.toBlob(f=>{if(!sh.isConnected)return;closeSheet(sh);if(f)onScan(f).catch(err=>toast(errMsg(err),'bad'));else toast('Gagal mengambil foto','bad')},'image/jpeg',.9);
+  },
+  liveSenter:async b=>{
+    const t=$('#liveCam',b.closest('.backdrop')).srcObject?.getVideoTracks()[0],on=b.getAttribute('aria-pressed')!=='true';
+    try{await t.applyConstraints({advanced:[{torch:on}]});b.setAttribute('aria-pressed',on);b.textContent=on?'🔦 Matikan flash':'🔦 Flash'}
+    catch{toast('Flash tidak bisa dinyalakan di HP ini','bad')}
   },
   liveFoto:b=>{closeSheet(b.closest('.backdrop'));$('#scanFile').click()},
   liveNew:b=>{const sh=b.closest('.backdrop'),pre=sh._pre;closeSheet(sh);openProduct(null,pre)},
@@ -1107,6 +1139,16 @@ const beep=(f=1900,ms=120)=>{try{beepUnlock();if(!AUD)return;const t=AUD.current
 async function shrink(file,max=1024,q=.85){const bm=await createImageBitmap(file);const k=Math.min(1,max/Math.max(bm.width,bm.height));const c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',q))}
 async function thumbOf(file){const bm=await createImageBitmap(file);const s=Math.min(bm.width,bm.height);const c=document.createElement('canvas');c.width=c.height=96;c.getContext('2d').drawImage(bm,(bm.width-s)/2,(bm.height-s)/2,s,s,0,0,96,96);return c.toDataURL('image/jpeg',.72)}
 async function detectBarcode(file){try{if(!('BarcodeDetector' in window))return null;const bm=await createImageBitmap(file);const r=await new BarcodeDetector().detect(bm);return r[0]?.rawValue||null}catch{return null}}
+/* Scan foto lewat Worker (Gemini), khusus paket BISNIS */
+async function gemScan(blob){
+  const a=A.id&&ACC.get(A.id);if(!a||!a.sg)throw new Error('lisensi');
+  const small=await shrink(blob,768,.8);
+  const img=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(small)});
+  const catalog=[...S.products.values()].map(p=>`${p.id} | ${p.name} | ${p.sku||'-'} | ${p.cat||''}`).join('\n');
+  const r=await fetch(AI_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lic:{m:a.m,sg:a.sg},img,catalog}),signal:AbortSignal.timeout?.(15000)});
+  const j=await r.json();if(!r.ok||!j.hasil)throw new Error(j.error||'gagal');
+  return j.hasil;
+}
 async function aiAvailable(){const s=await cap('sample');const l=s?await s.limits().catch(()=>null):null;return l?.images?s:null}
 const aiErr=e=>({not_granted:'Izin untuk memakai Claude tidak diberikan.',rate_limited:'Terlalu sering. Coba lagi sebentar.',image_rejected:'Foto tidak bisa dibaca. Coba foto lain.',invalid_json:'Claude tidak memberi jawaban yang bisa dibaca. Coba foto yang lebih jelas.',refused:'Foto ini tidak bisa diproses.',cancelled:'Dibatalkan.'}[e?.code]||'Pengenalan foto gagal. Coba lagi nanti atau cari manual.');
 $('#scanFile').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';f&&onScan(f).catch(err=>toast(errMsg(err),'bad'))});
@@ -1137,7 +1179,7 @@ async function localMatch(url){
 function showLocal(sh,res,thumb,fail){
   if(!res.length)return fail('Belum ada produk yang punya foto untuk dibandingkan. Tambahkan foto di data produk, atau buat produk baru dari foto ini.',{thumb});
   const ok=res[0].s>=.6&&(res.length<2||res[0].s-res[1].s>=.12),list=ok?res.slice(0,1):res;if(ok)beep();
-  setBody(sh,`<div class="muted">${ok?'Paling mirip dengan foto ini':'Mungkin salah satu dari ini'}</div>${list.map(({p})=>`<div class="acts" style="flex-wrap:nowrap;align-items:center">${safeImg(p.thumb)?`<img class="prev" alt="" src="${safeImg(p.thumb)}">`:''}<div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="num">${rp(p.price)} · stok ${p.stock}</div></div><button class="btn primary" data-act="scanUse" data-id="${esc(p.id)}" ${p.stock<=0?'disabled':''}>${p.stock<=0?'Habis':ok?'Tambah ke struk':'Pilih'}</button></div>`).join('')}<p class="hint">Dicocokkan dengan foto produk yang tersimpan. Bisa keliru, jadi pastikan barangnya sesuai.</p><div class="sfoot"><button class="btn" data-act="closeSheet">Tutup</button></div>`);
+  setBody(sh,`<div class="muted">${ok?'Paling mirip dengan foto ini':'Mungkin salah satu dari ini'}</div>${list.map(({p})=>`<div class="acts" style="flex-wrap:nowrap;align-items:center">${safeImg(p.thumb)?`<img class="prev" alt="" src="${safeImg(p.thumb)}">`:''}<div style="flex:1;min-width:0"><b>${esc(p.name)}</b><div class="num">${rp(p.price)} · stok ${p.stock}</div></div><button class="btn primary" data-act="scanUse" data-id="${esc(p.id)}" ${p.stock<=0?'disabled':''}>${p.stock<=0?'Habis':ok?'Tambah ke struk':'Pilih'}</button></div>`).join('')}<p class="hint">Dicocokkan dengan foto produk yang tersimpan. Pastikan barangnya sesuai.</p><div class="sfoot"><button class="btn" data-act="closeSheet">Tutup</button></div>`);
 }
 async function onScan(file){
   const sh=openSheet('Scan foto',`<div class="busy"><span class="spin"></span><p id="scanMsg">Membaca foto…</p></div>`);
@@ -1146,9 +1188,9 @@ async function onScan(file){
   const code=await detectBarcode(file);
   if(code){const p=findBySku(code);if(p){closeSheet(sh);if(addToCart(p.id)){beep();toast(`${p.name} ditambahkan (barcode ${code})`)}return}
     return fail(`Barcode ${code} belum ada di daftar produk.`,{sku:code,thumb})}
-  const ai=await aiAvailable();
+  const ai=await aiAvailable()||(isBiz()?{json:(_,o)=>gemScan(o.images[0])}:null);
   if(!ai){if(!thumb)return fail('Foto tidak bisa dibaca. Coba foto lain.');try{return showLocal(sh,await localMatch(thumb),thumb,fail)}catch{return fail('Foto tidak bisa dibandingkan. Cari produk lewat kolom pencarian.')}}
-  const m=$('#scanMsg',sh);if(m)m.textContent='Claude sedang mengenali produk. Ini bisa sampai satu menit.';
+  const m=$('#scanMsg',sh);if(m)m.textContent='AI sedang mengenali produk…';
   const small=await shrink(file).catch(()=>file);
   const catalog=[...S.products.values()].map(p=>`${p.id} | ${p.name} | ${p.sku||'-'} | ${p.cat||''}`).join('\n');
   try{
@@ -1158,7 +1200,7 @@ async function onScan(file){
     if(p&&r.confidence!=='rendah'){
       beep();
       setBody(sh,`<div class="acts" style="flex-wrap:nowrap">${thumb?`<img class="prev" alt="Foto yang diambil" src="${thumb}">`:''}<div><div class="muted">Dikenali dari foto (keyakinan ${esc(r.confidence)})</div><b style="font-size:16px">${esc(p.name)}</b><div class="num">${rp(p.price)} · stok ${p.stock}</div></div></div>
-        <p class="hint">Pengenalan foto bisa keliru. Cocokkan dengan barangnya sebelum menambahkan.</p>
+        <p class="hint">Cocokkan dengan barangnya sebelum menambahkan.</p>
         <div class="sfoot"><button class="btn" data-act="closeSheet">Bukan ini</button><button class="btn primary" data-act="scanUse" data-id="${esc(p.id)}" ${p.stock<=0?'disabled':''}>${p.stock<=0?'Stok habis':'Tambah ke struk'}</button></div>`);
     }else{
       const pre={name:String(r?.guess_name||'').slice(0,80),cat:String(r?.category||'').slice(0,40),sku:/^\d{6,14}$/.test(String(r?.barcode||''))?r.barcode:'',thumb};
@@ -1538,4 +1580,80 @@ async function flushPendingLicense(){
 })();
 </script>
 
+<script>
+/* ID & PIN karyawan dan owner (khusus BISNIS) */
+let WHO=null,pinFail=0,pinWait=0;
+const staff=()=>S.settings.staff||[];
+const kry=()=>isBiz()&&WHO?.role==='karyawan';
+const pinHash=async(pin,salt)=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pin))));
+const gate=document.createElement('dialog');
+gate.style.cssText='width:min(340px,92vw);border:0;border-radius:16px;padding:20px;background:#fff;color:#14213d';
+gate.addEventListener('cancel',e=>e.preventDefault());document.body.append(gate);
+document.head.insertAdjacentHTML('beforeend','<style>dialog::backdrop{background:#050a35}</style>');
+const inp='style="display:block;width:100%;box-sizing:border-box;margin:6px 0;padding:12px;font:inherit;border:1px solid #b8c4dd;border-radius:10px;background:#fff;color:#14213d"';
+function showGate(pw){
+  gate.innerHTML=`<h2 style="margin:0 0 8px;font-size:20px">${pw?'Lupa PIN':'Masuk kasir'}</h2><form>
+  ${pw?`<input ${inp} name="pw" type="password" placeholder="Password akun" required>`:`<input ${inp} name="id" placeholder="ID" autocomplete="off" required><input ${inp} name="pin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN" required>`}
+  <p role="alert" style="color:#c0182b;margin:6px 0"></p><button class="btn primary" style="width:100%">Masuk</button></form>
+  <button type="button" class="btn" style="width:100%;margin-top:8px;background:#e8eefc;color:#14213d;border-color:#b8c4dd">${pw?'Kembali':'Lupa PIN (khusus owner)'}</button>`;
+  const f=gate.querySelector('form'),msg=gate.querySelector('[role=alert]');
+  gate.querySelector('button[type=button]').onclick=()=>showGate(!pw);
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    if(Date.now()<pinWait){msg.textContent='Terlalu banyak salah. Tunggu 30 detik.';return}
+    let u=null;
+    if(pw){const a=ACC.get(A.id);try{await decRaw(await kek(f.pw.value,unb64(a.s)),a.w);u=staff().find(x=>x.role==='owner')}catch{}}
+    else{const x=staff().find(x=>x.id===f.id.value.trim().toLowerCase());if(x&&await pinHash(f.pin.value,x.salt)===x.hash)u=x}
+    if(!u){msg.textContent=pw?'Password salah.':'ID atau PIN salah.';if(++pinFail>=5){pinFail=0;pinWait=Date.now()+30000}return}
+    pinFail=0;WHO=u;UI.tab='kasir';gate.close();render();toast(`Halo, ${u.name}`);
+  };
+  if(!gate.open)gate.showModal();
+}
+const _render=render;
+render=function(){
+  if(!A.u){WHO=null;gate.open&&gate.close()}
+  if(kry()&&!['kasir','transaksi','menu'].includes(UI.tab))UI.tab='kasir';
+  _render();
+  if(A.u&&S.loaded&&isBiz()&&staff().length&&!WHO&&!gate.open)showGate();
+};
+const _omzet=omzetHTML;omzetHTML=()=>kry()?'':_omzet();
+const _tabs=bizTabs;
+bizTabs=()=>{if(!kry())return _tabs();const d=document.createElement('div');d.innerHTML=_tabs();d.querySelectorAll('[data-k="stok"],[data-act="ai"]').forEach(x=>x.remove());return d.innerHTML};
+const _menu=menuHTML;
+menuHTML=()=>{
+  const d=document.createElement('div');d.innerHTML=_menu();const list=d.querySelector('.mlist');
+  if(kry())list.querySelectorAll('.mcard:not([data-act="tema"])').forEach(x=>x.remove());
+  const card=(act,t,s)=>list.insertAdjacentHTML('afterbegin',`<button class="mcard" type="button" data-act="${act}"><span class="mic" style="background:#2f6bff">${bi('user',28)}</span><span class="mtx"><b>${t}</b><small>${s}</small></span><i aria-hidden="true">›</i></button>`);
+  if(staff().length)card('gantiUser','Ganti pengguna',WHO?`${esc(WHO.name)} (${WHO.role})`:'Kunci kasir');
+  if(!kry())card('staff','ID &amp; PIN','Akun owner dan karyawan');
+  return d.innerHTML;
+};
+acts.gantiUser=()=>{WHO=null;showGate()};
+acts.staff=()=>{
+  if(!isBiz()||kry())return;
+  openSheet('ID & PIN',`<div id="stList"></div><form id="stForm">
+  <input class="inp" name="nm" placeholder="Nama" maxlength="30" required>
+  <select class="inp" name="role"><option value="owner">Owner</option><option value="karyawan">Karyawan</option></select>
+  <input class="inp" name="uid" placeholder="ID (contoh: budi)" maxlength="20" autocomplete="off" required>
+  <input class="inp" name="pin" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" placeholder="PIN 4-6 angka" autocomplete="new-password" required>
+  <button class="btn primary">Tambah</button></form>`,{onMount:el=>{
+    const list=$('#stList',el),f=$('#stForm',el);
+    const draw=()=>{list.innerHTML=staff().map((x,i)=>`<p>${esc(x.name)} · ${x.role} · ID ${esc(x.id)} <button type="button" class="btn" data-i="${i}">Hapus</button></p>`).join('')||'<p>Belum ada. Buat akun Owner dulu.</p>';if(!staff().length)f.role.value='owner'};
+    const simpan=async next=>{S.settings={...S.settings,staff:next};await saveSettings();draw();render()};
+    list.onclick=e=>{const i=e.target.dataset.i;if(i===undefined)return;const next=staff().filter((_,n)=>n!==+i);
+      if(next.length&&!next.some(x=>x.role==='owner'))return toast('Harus ada minimal 1 owner','bad');
+      if(WHO?.id===staff()[i].id)WHO=next.find(x=>x.role==='owner')||null;simpan(next)};
+    f.onsubmit=async e=>{e.preventDefault();
+      const id=f.uid.value.trim().toLowerCase(),role=f.role.value;
+      if(staff().some(x=>x.id===id))return toast('ID sudah dipakai','bad');
+      if(!staff().length&&role!=='owner')return toast('Akun pertama harus Owner','bad');
+      const salt=b64(rnd(12)),x={id,role,name:f.nm.value.trim(),salt,hash:await pinHash(f.pin.value,salt)};
+      WHO=WHO||x;await simpan([...staff(),x]);f.reset();toast('Akun ditambahkan')};
+    draw();
+  }});
+};
+/* Aksi yang tidak boleh dilakukan karyawan */
+const OWNER_ONLY=new Set('ai aiAsk aiUp delExpense delProduct delLogo editProduct newProduct liveNew scanNew restock adjust saveProduct saveRestock saveAdjust saveExpense newExpense notaScan exportCsv exportJson sub plan settings saveSettings saveProfile chgPw pickLogo loadSample clearSample clearAll logout staff'.split(' '));
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&kry()&&OWNER_ONLY.has(b.dataset.act)){e.stopPropagation();e.preventDefault();toast('Khusus owner','bad')}},true);
+</script>
 </body></html>
