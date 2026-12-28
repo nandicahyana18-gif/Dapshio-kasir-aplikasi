@@ -547,6 +547,7 @@ function render(){
     $('#shop').textContent=S.settings.shop||'';chrome(1);
     $('#tabs').innerHTML=isBiz()?bizTabs():TABS.map(([k,l,ic])=>`<button role="tab" aria-label="${l}" title="${l}" aria-selected="${UI.tab===k}" class="${UI.tab===k?'on':''}" data-act="tab" data-k="${k}"><span class="tic">${ICON[ic]}${k==='stok'&&lowCount()?`<em class="badge" title="Barang menipis atau habis">${lowCount()}</em>`:''}</span><small>${l}</small></button>`).join('');
     if(UI.tab==='menu'&&!isBiz())UI.tab='profil';
+    if(UI.tab==='ai'&&!aiOk())UI.tab='kasir';
     const v=$('#view');
     if(!S.loaded){v.innerHTML=`<p class="loading">${S.slow?'Data toko belum bisa dijangkau. Menunggu koneksi…':'Memuat data toko…'}</p>`;return}
     v._h=null;v.innerHTML=(UI.tab==='kasir'?omzetHTML():'')+(UI.tab==='menu'?menuHTML():VIEWS[UI.tab]());
@@ -563,7 +564,7 @@ function bizTabs(){
   return tab('kasir','Beranda',ICON.tHome)+tab('transaksi','Transaksi',ICON.tTrx)
    +`<button class="fab" aria-label="Scan foto" data-act="kasirBaru"><span class="tic">${bi('plus',30)}</span><small>Scan foto</small></button>`
    +tab('stok','Produk',ICON.tStok,low?`<em class="badge">${low}</em>`:'')
-   +`<button class="ai-tab" aria-label="Tanya AI" data-act="ai"><span class="tic">${bi('ai',22)}</span><small>Tanya AI</small></button>`
+   +`<button role="tab" class="ai-tab ${UI.tab==='ai'?'on':''}" aria-selected="${UI.tab==='ai'}" aria-label="Tanya AI" data-act="ai"><span class="tic">${bi('ai',22)}</span><small>Tanya AI</small></button>`
    +tab('menu','Menu',bi('dots'));
 }
 function menuHTML(){
@@ -1440,7 +1441,7 @@ async function enter(){A.u=A.name;bump();S.loaded=false;await migrate();if(db)st
 function logout(){
   (A.unsub||[]).forEach(u=>{try{u()}catch{}});A.raw?.fill(0);
   Object.assign(A,{u:'',act:0,pend:0,id:'',name:'',lic:null,dek:null,raw:null,ns:'',k:'',unsub:null});aiHist.length=0;
-  COLS.forEach(c=>S[c]=new Map());S.settings={...DEFAULTS};S.loaded=false;S.slow=false;S.confirmed={};
+  COLS.forEach(c=>S[c]=new Map());S.settings={...DEFAULTS};UI.aiq=UI.aiErr=UI.aiWait='';aiLeft=null;S.loaded=false;S.slow=false;S.confirmed={};
   Object.assign(UI,{tab:'kasir',q:'',cat:'Semua',cart:[]});[...stack].forEach(closeSheet);render();
 }
 let idleT;
@@ -1541,21 +1542,37 @@ async function askAi(qn){
 }
 function openAi(){
   if(!aiOk())return openSheet('Tanya AI soal dagang',`<p style="margin:0">Tanya AI untuk membaca stok, untung, dan memberi saran jualan tersedia khusus paket <b>BISNIS</b>, ${rp(PLANS.bisnis.p)} per ${PERIOD} hari.</p><div class="acts" style="margin-top:12px"><button class="btn primary" data-act="aiUp">Lihat paket BISNIS</button></div>`);
-  const log=aiHist.length?aiHist.map(h=>aiBub(h.r,h.t)).join(''):aiBub('m','Halo! Tanya apa saja soal dagang: stok, untung, harga jual, atau tips berjualan. Saya bisa membaca data tokomu.');
-  openSheet('Tanya AI soal dagang',`<div id="ai-log" style="display:grid;gap:10px;max-height:46vh;overflow:auto;margin-bottom:10px">${log}</div>
-  <div class="acts" style="margin-bottom:10px">${AI_Q.map(q=>`<button class="btn sm" type="button" data-act="aiAsk" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-  <form data-f="ai" style="display:grid;gap:10px"><textarea class="inp" name="q" rows="2" maxlength="600" placeholder="Tulis pertanyaanmu soal tokomu atau soal dagang" required></textarea><p class="ferr note bad" hidden></p><button class="btn primary" type="submit">Kirim</button></form>
-  <p class="hint" style="margin:10px 0 0">Ringkasan data tokomu dikirim ke Google Gemini untuk menjawab. Jawaban AI bisa keliru, cek lagi.</p>`,
-  {wide:true,onMount:el=>{const t=$('textarea',el);t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();t.form.requestSubmit()}});const lg=$('#ai-log',el);lg.scrollTop=lg.scrollHeight}});
+  [...stack].forEach(closeSheet);UI.tab='ai';render();aiBawah();
 }
+const aiBawah=()=>scrollTo({top:document.documentElement.scrollHeight});
+/* Tanya AI tampil sebagai halaman biasa, seperti Transaksi */
+function viewAi(){
+  const log=aiHist.length||UI.aiWait?aiHist.map(h=>aiBub(h.r,h.t)).join(''):aiBub('m','Halo! Tanya apa saja soal dagang: stok, untung, harga jual, atau tips berjualan. Saya bisa membaca data tokomu.');
+  const wait=UI.aiWait?aiBub('u',UI.aiWait)+'<div class="muted">Mengetik…</div>':'';
+  return `<section class="panel ai-page"><h2>Tanya AI soal dagang</h2>
+  <p class="hint">Ringkasan data tokomu dikirim ke Google Gemini untuk menjawab. Jawaban AI bisa keliru, cek lagi.</p>
+  <div class="ai-log" aria-live="polite">${log}${wait}${aiLeft!=null&&!UI.aiWait&&aiHist.length?`<div class="hint">Sisa tanya hari ini: ${esc(aiLeft)}</div>`:''}</div></section>
+  <div class="ai-dock"><div class="ai-chips">${AI_Q.map(q=>`<button class="btn sm" type="button" data-act="aiAsk" data-q="${esc(q)}" ${UI.aiWait?'disabled':''}>${esc(q)}</button>`).join('')}</div>
+  ${UI.aiErr?`<p class="note bad" role="alert">${esc(UI.aiErr)}</p>`:''}
+  <form data-f="ai"><p class="ferr" hidden></p><textarea class="inp" id="ai-q" name="q" rows="1" maxlength="600" aria-label="Pertanyaan" placeholder="Tulis pertanyaanmu" required>${esc(UI.aiq||'')}</textarea><button class="btn primary" type="submit" ${UI.aiWait?'disabled':''}>Kirim</button></form></div>`;
+}
+VIEWS.ai=viewAi;
+let aiLeft=null;
+document.addEventListener('input',e=>{if(e.target.id==='ai-q')UI.aiq=e.target.value});
+document.addEventListener('keydown',e=>{if(e.target.id==='ai-q'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();e.target.form.requestSubmit()}});
 FORMS.ai=async f=>{
-  const el=f.closest('.backdrop'),lg=$('#ai-log',el),qn=f.elements.q.value.trim();if(!qn)return;
-  f.elements.q.value='';lg.insertAdjacentHTML('beforeend',aiBub('u',qn)+'<div class="ai-wait" style="opacity:.7">Mengetik…</div>');lg.scrollTop=lg.scrollHeight;
+  const qn=f.elements.q.value.trim();if(!qn||UI.aiWait)return;
+  const akun=A.id;UI.aiq='';UI.aiErr='';UI.aiWait=qn;render();aiBawah();
   try{
     const r=await askAi(qn);
-    aiHist.push({r:'u',t:qn},{r:'m',t:r.a});if(aiHist.length>20)aiHist.splice(0,2);
-    $('.ai-wait',el)?.remove();lg.insertAdjacentHTML('beforeend',aiBub('m',r.a)+`<div class="hint">Sisa tanya hari ini: ${r.left}</div>`);lg.scrollTop=lg.scrollHeight;
-  }catch(e){$('.ai-wait',el)?.remove();f.elements.q.value=qn;throw e}
+    if(A.id!==akun)return;
+    aiHist.push({r:'u',t:qn},{r:'m',t:r.a});if(aiHist.length>20)aiHist.splice(0,2);aiLeft=r.left;
+  }catch(e){
+    if(A.id!==akun)return;
+    UI.aiq=UI.aiq||qn;UI.aiErr=typeof e==='string'?e:errMsg(e);
+  }
+  UI.aiWait='';
+  if(UI.tab==='ai'){render();aiBawah()}
 };
 acts.ai=openAi;
 acts.tema=()=>{TEMA={gelap:'hitam',hitam:'terang'}[TEMA]||'gelap';try{localStorage.setItem('dapshio:tema',TEMA)}catch{}render()};
@@ -1563,7 +1580,7 @@ acts.tema=()=>{TEMA={gelap:'hitam',hitam:'terang'}[TEMA]||'gelap';try{localStora
 $('#menu summary').addEventListener('click',e=>{if(!document.documentElement.classList.contains('biz'))return;e.preventDefault();$('#menu').open=false;UI.tab='profil';render();scrollTo({top:0})});
 acts.kasirBaru=b=>{UI.tab='kasir';render();acts.scan(b)};
 acts.aiUp=b=>{PLAN='bisnis';acts.sub(b)};
-acts.aiAsk=b=>{const f=$('form[data-f=ai]',b.closest('.backdrop'));f.elements.q.value=b.dataset.q;f.requestSubmit()};
+acts.aiAsk=b=>{const f=$('form[data-f=ai]');f.elements.q.value=b.dataset.q;f.requestSubmit()};
 
 /* ---------- Aktivasi hash (#lic=...) ---------- */
 async function consumeHashLicense(){
@@ -2112,6 +2129,21 @@ addEventListener('popstate',()=>{if(!stack.length)return;_closeP();if(stack.some
 .backdrop.page .sheet{max-width:100%;max-height:none;height:100%;border-radius:0;box-shadow:none;background:var(--bg);padding-top:env(safe-area-inset-top,0px)}
 .backdrop.page .sheet header{justify-content:flex-start;gap:10px;background:var(--bg);border-bottom:1px solid var(--line)}
 .backdrop.page .sbody{max-width:520px;margin:0 auto}
+</style>
+<style>
+/* Halaman Tanya AI */
+.ai-page h2{font-size:16px}.ai-page .hint{margin:4px 0 12px}
+.ai-log{display:grid;gap:10px;overflow-wrap:anywhere}
+.ai-dock{position:sticky;bottom:0;background:var(--bg);padding:8px 0;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
+.ai-dock .note{margin:0}
+.ai-chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.ai-chips .btn{flex:none}
+.ai-dock form{display:flex;gap:8px;align-items:flex-end}
+.ai-dock textarea.inp{min-height:44px;resize:none}
+.ai-dock .btn.primary{min-height:44px}
+@media (max-width:900px){
+  .ai-dock{position:fixed;left:0;right:0;z-index:34;bottom:calc(84px + env(safe-area-inset-bottom,0px));padding:8px max(16px,env(safe-area-inset-right,0px)) 8px max(16px,env(safe-area-inset-left,0px))}
+  .ai-page{margin-bottom:40px}
+}
 </style>
 </body></html>
   <!-- kode kasir kamu yang lama di atas sini -->
