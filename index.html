@@ -2088,6 +2088,31 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
 :root[data-kat=""] .mlist :is([data-act="opname"],[data-act="belanja"],[data-act="expired"],[data-act="pemasok"],[data-act="impor"]) .mic{background:linear-gradient(135deg,#ff9b3d,#c4560c)!important}
 :root[data-kat=""] .mlist :is([data-act="rekap"],[data-act="laris"],[data-act="target"]) .mic{background:linear-gradient(135deg,#8b4dff,#d0339b)!important}
 </style>
+<script>
+/* Fitur yang dibuka dari Menu tampil sebagai halaman penuh, bukan jendela bawah */
+let dariMenu=0;
+document.addEventListener('click',e=>{if(e.target.closest('.mcard,.menu-list [data-act]'))dariMenu=Date.now()},true);
+const _openP=openSheet;
+openSheet=function(title,body,opt){
+  const el=_openP(title,body,opt);
+  if(Date.now()-dariMenu<800){
+    dariMenu=0;el.classList.add('page');
+    const x=el.querySelector('header [data-act="closeSheet"]');x.textContent='‹';x.setAttribute('aria-label','Kembali');x.style.fontSize='30px';x.parentNode.prepend(x);
+    el.querySelector('.sheet').focus({preventScroll:true});
+    if(!history.state?.dpage)history.pushState({dpage:1},'');
+  }
+  return el;
+};
+const _closeP=closeSheet;
+closeSheet=function(el){_closeP(el);setTimeout(()=>{if(history.state?.dpage&&!stack.some(x=>x.classList.contains('page')))history.back()},0)};
+addEventListener('popstate',()=>{if(!stack.length)return;_closeP();if(stack.some(x=>x.classList.contains('page')))history.pushState({dpage:1},'')});
+</script>
+<style>
+.backdrop.page{background:var(--bg);align-items:stretch}
+.backdrop.page .sheet{max-width:100%;max-height:none;height:100%;border-radius:0;box-shadow:none;background:var(--bg);padding-top:env(safe-area-inset-top,0px)}
+.backdrop.page .sheet header{justify-content:flex-start;gap:10px;background:var(--bg);border-bottom:1px solid var(--line)}
+.backdrop.page .sbody{max-width:520px;margin:0 auto}
+</style>
 </body></html>
   <!-- kode kasir kamu yang lama di atas sini -->
 
