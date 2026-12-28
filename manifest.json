@@ -1,0 +1,20 @@
+{
+  "name": "Dapshio Kasir",
+  "short_name": "Dapshio Kasir",
+  "description": "Aplikasi kasir (point of sale) berbahasa Indonesia untuk warung dan toko kecil.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1c36",
+  "theme_color": "#06143f",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='10' y='4' width='52' height='56' rx='13' fill='%230b55e0'/%3E%3Cpath d='M20 17h8l5 24h18l5-18H29' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='35' cy='50' r='4' fill='%23ff9326'/%3E%3Ccircle cx='50' cy='50' r='4' fill='%23ff9326'/%3E%3Cpath d='M4 27h20M9 34h19M15 41h12' stroke='%23ff9326' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
