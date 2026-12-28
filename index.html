@@ -2,9 +2,9 @@
 <title>Dapshio Kasir</title>
 <meta name="claude:search" content="Aplikasi kasir (point of sale) berbahasa Indonesia untuk warung dan toko kecil. Mencatat penjualan, stok barang, pemasukan dan pengeluaran, dengan scan foto produk atau barcode serta rincian harga modal, laba, diskon dan pajak. Mirip buku kas atau aplikasi POS. Dengan login akun, trial 7 hari, dan langganan bulanan lewat QRIS.">
 <meta name="claude:viewport-fit-sides" content="cover">
+<link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0f1c36">
-  <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: kolom katalog di kiri, struk kertas di kanan (desktop); satu kolom dengan bilah total di bawah (ponsel). */
 :root{
@@ -2089,3 +2089,15 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
 :root[data-kat=""] .mlist :is([data-act="rekap"],[data-act="laris"],[data-act="target"]) .mic{background:linear-gradient(135deg,#8b4dff,#d0339b)!important}
 </style>
 </body></html>
+  <!-- kode kasir kamu yang lama di atas sini -->
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
+
