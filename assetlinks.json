@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "dev.workers.nandicahyana18.dapshio_kasir_aplikasi.twa",
+        "sha256_cert_fingerprints": ["B3:4B:15:3D:7A:DD:E2:EB:C5:D4:DE:3C:CD:39:E9:C2:02:FA:DC:D4:92:D7:A9:2D:E2:07:8C:78:96:B8:E8:E2"]
+      }
+    }]
