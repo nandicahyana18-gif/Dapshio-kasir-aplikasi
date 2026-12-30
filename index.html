@@ -1444,9 +1444,7 @@ function logout(){
   COLS.forEach(c=>S[c]=new Map());S.settings={...DEFAULTS};UI.aiq=UI.aiErr=UI.aiWait='';aiLeft=null;S.loaded=false;S.slow=false;S.confirmed={};
   Object.assign(UI,{tab:'kasir',q:'',cat:'Semua',cart:[]});[...stack].forEach(closeSheet);render();
 }
-let idleT;
-function bump(){clearTimeout(idleT);if(!A.u)return;idleT=setTimeout(()=>{if(!UI.cart.length)logout();else bump()},15*60000)}
-['click','keydown','touchstart'].forEach(e=>addEventListener(e,bump,{passive:true}));
+function bump(){}/* keluar otomatis dimatikan: tetap masuk sampai menekan Keluar */
 
 /* ----- Tampilan ----- */
 function chrome(app,label){
@@ -1605,10 +1603,38 @@ async function flushPendingLicense(){
 }
 
 /* ---------- Mulai ---------- */
+/* ---------- Tetap masuk di HP ini sampai menekan Keluar ----------
+   Kunci akun disimpan terenkripsi (kunci enkripsinya tidak bisa diekspor) di IndexedDB. */
+const sesiDb=(mode,fn)=>new Promise((ok,no)=>{const o=indexedDB.open('dapshio-sesi',1);o.onupgradeneeded=()=>o.result.createObjectStore('s');o.onerror=()=>no(o.error);
+  o.onsuccess=()=>{const d=o.result,t=d.transaction('s',mode),r=fn(t.objectStore('s'));t.oncomplete=()=>{d.close();ok(r.result)};t.onerror=t.onabort=()=>{d.close();no(t.error)}}});
+let sesiAntre=Promise.resolve();
+const sesiUrut=fn=>sesiAntre=sesiAntre.then(fn).catch(()=>{});
+const sesiHapus=()=>sesiUrut(()=>sesiDb('readwrite',t=>t.delete('masuk')));
+function sesiSimpan(){
+  if(!A.raw||!A.id)return;const raw=A.raw.slice(),id=A.id,name=A.name,w=JSON.stringify(ACC.get(id)?.w);
+  return sesiUrut(async()=>{const key=await cr.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),iv=rnd(12);
+    const ct=await cr.encrypt({name:'AES-GCM',iv},key,raw);raw.fill(0);
+    if(A.id===id)await sesiDb('readwrite',t=>t.put({id,name,w,key,iv,ct},'masuk'))});
+}
+async function sesiPulihkan(){
+  try{
+    const x=await sesiDb('readonly',t=>t.get('masuk'));if(!x)return;
+    try{await pull(x.id)}catch{}
+    const a=ACC.get(x.id);if(!a)return;
+    if(a.t!=='u'||JSON.stringify(a.w)!==x.w)return sesiHapus();/* password diganti atau akun disetel ulang */
+    const l=await licOf(a);/* akun PRO yang sudah dipakai di HP lain harus masuk lagi */
+    if(!(l.paid&&l.plan==='bisnis'&&Date.now()<l.exp)&&a.dev&&a.dev!==devId())return sesiHapus();
+    await begin(x.id,a,new Uint8Array(await cr.decrypt({name:'AES-GCM',iv:x.iv},x.key,x.ct)),x.name);
+  }catch(e){console.warn('sesi',e)}
+}
+const _begin=begin;begin=async function(...p){await _begin(...p);sesiSimpan()};
+const _rewrap=rewrap;rewrap=async function(...p){await _rewrap(...p);sesiSimpan()};
+const _logout=logout;logout=function(){sesiHapus();_logout()};
+
 (async function boot(){
   render();
   db=remoteDb();remote=true;
-  if(await loadAccts()){A.ready=true;consumeHashLicense();}
+  if(await loadAccts()){A.ready=true;await sesiPulihkan();consumeHashLicense();}
   else A.err='Belum bisa terhubung ke penyimpanan. Pastikan kamu punya akses ke halaman ini, lalu coba lagi.';
   render();
 })();
